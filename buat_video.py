@@ -1,4 +1,5 @@
 import os
+import time
 import asyncio
 import requests
 import PIL.Image
@@ -14,6 +15,22 @@ topik = os.environ.get("TOPIK_VIDEO", "Perusahaan Big Four di Indonesia")
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
+# Fungsi otomatis mencoba ulang & pindah model jika server AI sedang penuh (503)
+def panggil_gemini(isi_prompt):
+    daftar_model = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
+    for percobaan in range(4):
+        for nama_model in daftar_model:
+            try:
+                res = client.models.generate_content(
+                    model=nama_model,
+                    contents=isi_prompt,
+                )
+                return res.text
+            except Exception as e:
+                print(f"Model {nama_model} sedang sibuk, mencoba alternatif dalam 5 detik...")
+                time.sleep(5)
+    raise RuntimeError("Server AI sedang sangat penuh. Silakan coba jalankan ulang beberapa menit lagi.")
+
 # 2. Tulis naskah edukasi dengan Gemini AI
 prompt = (
     f"Buatkan naskah narasi video YouTube edukasi tentang: {topik}. "
@@ -22,19 +39,14 @@ prompt = (
     "Tulis dalam bentuk paragraf narasi biasa siap baca dari awal sampai akhir. "
     "JANGAN gunakan tanda bintang (**), tanda pagar (#), bullet points, angka daftar, atau emoji."
 )
-response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-)
-naskah = response.text
+naskah = panggil_gemini(prompt)
 print("Naskah berhasil dibuat!")
 
 # 3. Pilih kata kunci video latar (Bahasa Inggris) sesuai topik
-kw_response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=f"Berikan 2 kata kunci bahasa Inggris paling cocok untuk mencari video latar stok tentang '{topik}'. Balas HANYA dengan 2 kata dipisah tanda +, contoh: business+office",
+kw_teks = panggil_gemini(
+    f"Berikan 2 kata kunci bahasa Inggris paling cocok untuk mencari video latar stok tentang '{topik}'. Balas HANYA dengan 2 kata dipisah tanda +, contoh: business+office"
 )
-kata_kunci = kw_response.text.strip().replace(" ", "+")
+kata_kunci = kw_teks.strip().replace(" ", "+")
 print(f"Kata kunci video latar: {kata_kunci}")
 
 # 4. Ubah teks menjadi suara narator (Bahasa Indonesia)
