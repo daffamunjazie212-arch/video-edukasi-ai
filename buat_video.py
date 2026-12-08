@@ -1,33 +1,15 @@
-import os
-import json
-import time
-import math
-import wave
-import struct
-import textwrap
-import asyncio
-import requests
+import os, json, time, math, wave, textwrap, asyncio, requests
 import numpy as np
-import PIL.Image
-import PIL.ImageDraw
-import PIL.ImageFont
+import PIL.Image, PIL.ImageDraw, PIL.ImageFont
 import edge_tts
 from google import genai
 from google.genai import types
-from moviepy.editor import (
-    AudioFileClip,
-    VideoClip,
-    CompositeAudioClip,
-    concatenate_videoclips,
-)
+from moviepy.editor import AudioFileClip, VideoClip, CompositeAudioClip, concatenate_videoclips
 
 if not hasattr(PIL.Image, "ANTIALIAS"):
     PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
 
-# Resolusi Vertikal 9:16 (Reels / TikTok / YouTube Shorts)
 W, H = 720, 1280
-
-# 1. Ambil topik dari input GitHub
 topik = os.environ.get("TOPIK_VIDEO", "Perusahaan Big Four di Indonesia")
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
@@ -54,48 +36,38 @@ def panggil_gemini_json(isi_prompt):
                 res = client.models.generate_content(
                     model=nama_model,
                     contents=isi_prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                    ),
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
                 )
                 teks = res.text.strip()
                 if teks.startswith("```"):
                     teks = teks.split("\n", 1)[1].rsplit("```", 1)[0].strip()
                 return json.loads(teks)
             except Exception as e:
-                pesan = str(e)
-                if "404" in pesan or "NOT_FOUND" in pesan:
+                if "404" in str(e) or "NOT_FOUND" in str(e):
                     if nama_model in daftar_model:
                         daftar_model.remove(nama_model)
                 else:
-                    print(f"Server AI ({nama_model}) sibuk, menunggu 12 detik ({putaran + 1}/8)...")
-                    time.sleep(12)
-    raise RuntimeError("Server AI sedang penuh. Coba jalankan ulang beberapa menit lagi.")
+                    print(f"Server AI ({nama_model}) sibuk, tunggu 10 detik ({putaran + 1}/8)...")
+                    time.sleep(10)
+    raise RuntimeError("Server AI penuh. Silakan jalankan ulang beberapa menit lagi.")
 
-# 2. Susun naskah bergaya obrolan Reels/TikTok yang natural & dinamis
 prompt = f"""
-Buatkan naskah dan struktur visual video vertikal Reels/TikTok explainer bergaya cepat dan interaktif tentang: {topik}.
+Buatkan naskah dan struktur visual video vertikal Reels/TikTok explainer bergaya cepat tentang: {topik}.
+Bagi pembahasan menjadi 4 topik utama. Untuk SETIAP topik, buat 5 slide cepat berurutan: Definisi/Profil, Sejarah/Afiliasi, Kelebihan, Kekurangan, dan Contoh.
+Gunakan bahasa lisan Indonesia santai seperti kreator TikTok (sisipkan kata "Nah,", "Ternyata,", "Uniknya,", "Sayangnya,", "Contohnya," dan tanda koma agar intonasi hidup). Tanpa simbol/emoji.
 
-Bagi pembahasan menjadi 4 topik utama (contoh: jika Big Four maka 4 perusahaan; jika konsep/ideologi maka 4 poin utama).
-Untuk SETIAP topik utama, buat 5 sampai 6 slide cepat berurutan yang mencakup: Definisi/Profil, Sejarah/Afiliasi, Kelebihan, Kekurangan, dan Contoh.
-
-Aturan PENTING agar suara narator terdengar seperti manusia bercerita (bukan robot):
-- Gunakan gaya bahasa lisan Indonesia yang santai, ekspresif, dan mengalir seperti kreator edukasi TikTok/Reels.
-- Sisipkan kata sambung lisan alami di awal kalimat seperti: "Nah,", "Ternyata,", "Uniknya,", "Jadi gini,", "Sayangnya,", "Contohnya,".
-- Gunakan tanda koma (,) untuk jeda napas pendek agar intonasi narator hidup. Jangan pakai simbol aneh atau emoji.
-
-Kembalikan HANYA JSON array of objects dengan format persis ini:
+Kembalikan HANYA JSON array:
 [
   {{
     "judul_topik": "Nama Topik (contoh: PwC Indonesia)",
-    "label_bulatan": "LABEL SINGKAT (maks 12 huruf kapital, contoh: PWC)",
-    "kata_kunci_bulatan": "2 kata bahasa Inggris untuk ikon bulatan",
+    "label_bulatan": "LABEL KAPITAL (maks 12 huruf)",
+    "kata_kunci_bulatan": "2 kata Inggris ikon bulatan",
     "slides": [
       {{
         "sub_judul": "DEFINISI",
-        "teks_sorotan": "2-4 kata kunci utama di layar",
-        "narasi": "1 kalimat bahasa Indonesia gaya bercerita santai dengan tanda baca alami (10-16 kata).",
-        "kata_kunci_gambar": "2 kata bahasa Inggris spesifik untuk ilustrasi slide ini"
+        "teks_sorotan": "2-4 kata kunci layar",
+        "narasi": "1 kalimat bahasa Indonesia santai siap baca (10-16 kata).",
+        "kata_kunci_gambar": "2 kata Inggris ilustrasi"
       }}
     ]
   }}
@@ -105,131 +77,75 @@ Kembalikan HANYA JSON array of objects dengan format persis ini:
 data_topik = panggil_gemini_json(prompt)
 print(f"Berhasil menyusun {len(data_topik)} topik utama!")
 
-# 3. Unduh Font Modern (Poppins ExtraBold & SemiBold)
-def siapkan_font():
-    urls = {
-        "Poppins-ExtraBold.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf",
-        "Poppins-SemiBold.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-SemiBold.ttf",
-    }
-    for nama, url in urls.items():
-        if not os.path.exists(nama):
-            try:
-                r = requests.get(url, timeout=15)
-                if r.status_code == 200 and len(r.content) > 10000:
-                    with open(nama, "wb") as f:
-                        f.write(r.content)
-            except Exception:
-                pass
-
-siapkan_font()
+# Unduh Font Modern Poppins
+for nama, url in {
+    "Poppins-ExtraBold.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf",
+    "Poppins-SemiBold.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-SemiBold.ttf",
+}.items():
+    if not os.path.exists(nama):
+        try:
+            r = requests.get(url, timeout=15)
+            if r.status_code == 200 and len(r.content) > 10000:
+                open(nama, "wb").write(r.content)
+        except Exception:
+            pass
 
 def muat_font(ukuran, tebal=True):
-    pilihan = (
-        ["Poppins-ExtraBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-        if tebal
-        else ["Poppins-SemiBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-    )
-    for path in pilihan:
-        if os.path.exists(path):
-            return PIL.ImageFont.truetype(path, ukuran)
+    jalur = ["Poppins-ExtraBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if tebal else [
+        "Poppins-SemiBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    ]
+    for p in jalur:
+        if os.path.exists(p):
+            return PIL.ImageFont.truetype(p, ukuran)
     return PIL.ImageFont.load_default()
 
-font_header_peta = muat_font(40, tebal=True)
-font_judul_topik = muat_font(42, tebal=True)
-font_badge = muat_font(22, tebal=True)
-font_sorotan = muat_font(30, tebal=True)
-font_subtitle = muat_font(26, tebal=False)
-font_label_bulat = muat_font(20, tebal=True)
+f_header = muat_font(40, True)
+f_judul = muat_font(42, True)
+f_badge = muat_font(22, True)
+f_sorot = muat_font(30, True)
+f_sub = muat_font(26, False)
+f_bulat = muat_font(20, True)
 
-# 4. Generator Efek Suara Pop & Musik Latar Ambient Halus
-def buat_efek_pop(nama_file="pop.wav"):
-    sr = 44100
-    dur = 0.14
-    t = np.linspace(0, dur, int(sr * dur), endpoint=False)
-    freq = 380 + 750 * (t / dur)
-    env = np.sin(np.pi * (t / dur)) * 0.42
-    wave_data = (env * np.sin(2 * np.pi * freq * t) * 32767).astype(np.int16)
-    with wave.open(nama_file, "w") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(wave_data.tobytes())
-
-def buat_backsound_halus(durasi_detik, nama_file="bgm.wav"):
-    sr = 44100
-    total_samples = int(sr * (durasi_detik + 1.0))
-    t = np.linspace(0, durasi_detik + 1.0, total_samples, endpoint=False)
-    akor_list = [
-        [261.63, 329.63, 392.00, 493.88],
-        [220.00, 261.63, 329.63, 392.00],
-        [174.61, 220.00, 261.63, 329.63],
-        [196.00, 246.94, 293.66, 329.63],
-    ]
-    sinyal = np.zeros(total_samples, dtype=np.float32)
-    dur_ketuk = 2.0
-    for i in range(int(math.ceil((durasi_detik + 1.0) / dur_ketuk))):
-        mulai = int(i * dur_ketuk * sr)
-        akhir = min(total_samples, int((i + 1) * dur_ketuk * sr))
-        seg_t = np.linspace(0, (akhir - mulai) / sr, akhir - mulai, endpoint=False)
-        env = np.minimum(1.0, seg_t / 0.15) * np.exp(-1.1 * seg_t)
-        nada = akor_list[i % len(akor_list)]
-        campuran = sum(np.sin(2 * np.pi * f * seg_t) for f in nada) / len(nada)
-        sinyal[mulai:akhir] += (campuran * env * 0.065).astype(np.float32)
-
-    pcm = np.clip(sinyal * 32767, -32767, 32767).astype(np.int16)
-    with wave.open(nama_file, "w") as wf:
+# Generator Efek Pop & Backsound Ambient Halus
+def simpan_wav(nama, data_float, sr=44100):
+    pcm = np.clip(data_float * 32767, -32767, 32767).astype(np.int16)
+    with wave.open(nama, "w") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(sr)
         wf.writeframes(pcm.tobytes())
 
-buat_efek_pop()
+t_pop = np.linspace(0, 0.14, int(44100 * 0.14), endpoint=False)
+simpan_wav("pop.wav", np.sin(np.pi * (t_pop / 0.14)) * 0.42 * np.sin(2 * np.pi * (380 + 750 * (t_pop / 0.14)) * t_pop))
 
-# 5. Fungsi Suara Narator Natural
+def buat_backsound(durasi, nama="bgm.wav"):
+    sr = 44100
+    n_tot = int(sr * (durasi + 1.0))
+    akor = [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 329.63]]
+    sinyal = np.zeros(n_tot, dtype=np.float32)
+    for i in range(int(math.ceil((durasi + 1.0) / 2.0))):
+        a, b = int(i * 2.0 * sr), min(n_tot, int((i + 1) * 2.0 * sr))
+        st = np.linspace(0, (b - a) / sr, b - a, endpoint=False)
+        env = np.minimum(1.0, st / 0.15) * np.exp(-1.1 * st)
+        sinyal[a:b] += (sum(np.sin(2 * np.pi * f * st) for f in akor[i % 4]) / 4.0 * env * 0.065).astype(np.float32)
+    simpan_wav(nama, sinyal, sr)
+
 def buat_suara_aman(teks, nama_file):
     for _ in range(3):
         try:
             async def _run():
-                comm = edge_tts.Communicate(
-                    teks,
-                    "id-ID-GadisNeural",
-                    rate="+8%",
-                    pitch="+2Hz",
-                )
-                await comm.save(nama_file)
+                await edge_tts.Communicate(teks, "id-ID-GadisNeural", rate="+8%", pitch="+2Hz").save(nama_file)
             asyncio.run(_run())
             if os.path.exists(nama_file) and os.path.getsize(nama_file) > 0:
                 return
         except Exception:
             time.sleep(2)
-    raise RuntimeError(f"Gagal membuat suara: {teks}")
+    raise RuntimeError(f"Gagal TTS: {teks}")
 
-# 6. Pengunduh Gambar Pixabay
 api_key_pixabay = os.environ["PIXABAY_API_KEY"]
-cache_pixabay = {}
-url_sudah_dipakai = set()
-counter_img = 0
+cache_px, terpakai, hitung_img = {}, set(), 0
 
 def ambil_gambar(kata_kunci):
-    global counter_img
-    kunci = kata_kunci.lower().strip()
-    if kunci not in cache_pixabay:
-        q = requests.utils.quote(kunci)
-        url = f"https://pixabay.com/api/?key={api_key_pixabay}&q={q}&per_page=10"
-        try:
-            cache_pixabay[kunci] = requests.get(url, timeout=15).json().get("hits", [])
-        except Exception:
-            cache_pixabay[kunci] = []
-
-    hits = cache_pixabay[kunci]
-    if not hits:
-        if "_fallback_" not in cache_pixabay:
-            res = requests.get(
-                f"https://pixabay.com/api/?key={api_key_pixabay}&q=modern+minimalist+business&per_page=20",
-                timeout=15,
-            ).json()
-            cache_pixabay["_fallback_"] = res.get("hits", [])
-        hits = cache_pixabay["_fallback_"]
-
-    pilihan_url = None
-    for hit in
+    global hitung_img
+    k = kata_kunci.lower().strip()
+    if k
