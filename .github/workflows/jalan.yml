@@ -1,0 +1,37 @@
+name: Buat Video AI Otomatis
+
+on:
+  workflow_dispatch:
+    inputs:
+      topik:
+        description: 'Topik video (contoh: 14 Ideologi Politik di Dunia)'
+        required: true
+        default: '5 Ideologi Politik Terbesar di Dunia'
+
+jobs:
+  render-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode dari repository
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install library
+        run: pip install -r requirements.txt
+
+      - name: Jalankan pembuat video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TOPIK_VIDEO: ${{ github.event.inputs.topik }}
+        run: python buat_video.py
+
+      - name: Simpan hasil video
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-youtube-ai
+          path: hasil_video.mp4
