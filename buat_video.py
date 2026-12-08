@@ -21,6 +21,9 @@ from moviepy.editor import (
     concatenate_videoclips,
 )
 
+if not hasattr(PIL.Image, "ANTIALIAS"):
+    PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
+
 # Resolusi Vertikal 9:16 (Reels / TikTok / YouTube Shorts)
 W, H = 720, 1280
 
@@ -102,7 +105,7 @@ Kembalikan HANYA JSON array of objects dengan format persis ini:
 data_topik = panggil_gemini_json(prompt)
 print(f"Berhasil menyusun {len(data_topik)} topik utama!")
 
-# 3. Unduh Font Modern (Poppins ExtraBold & SemiBold) agar tampilan jauh lebih rapi
+# 3. Unduh Font Modern (Poppins ExtraBold & SemiBold)
 def siapkan_font():
     urls = {
         "Poppins-ExtraBold.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf",
@@ -156,7 +159,6 @@ def buat_backsound_halus(durasi_detik, nama_file="bgm.wav"):
     sr = 44100
     total_samples = int(sr * (durasi_detik + 1.0))
     t = np.linspace(0, durasi_detik + 1.0, total_samples, endpoint=False)
-    # Progresi akor ambient lembut (Cmaj7 - Am7 - Fmaj7 - G6)
     akor_list = [
         [261.63, 329.63, 392.00, 493.88],
         [220.00, 261.63, 329.63, 392.00],
@@ -183,7 +185,7 @@ def buat_backsound_halus(durasi_detik, nama_file="bgm.wav"):
 
 buat_efek_pop()
 
-# 5. Fungsi Suara Narator Natural (GadisNeural + intonasi santai)
+# 5. Fungsi Suara Narator Natural
 def buat_suara_aman(teks, nama_file):
     for _ in range(3):
         try:
@@ -222,51 +224,12 @@ def ambil_gambar(kata_kunci):
     hits = cache_pixabay[kunci]
     if not hits:
         if "_fallback_" not in cache_pixabay:
-            res = requests.get(f"https://pixabay.com/api/?key={api_key_pixabay}&q=modern+minimalist+business&per_page=20", timeout=15).json()
+            res = requests.get(
+                f"https://pixabay.com/api/?key={api_key_pixabay}&q=modern+minimalist+business&per_page=20",
+                timeout=15,
+            ).json()
             cache_pixabay["_fallback_"] = res.get("hits", [])
         hits = cache_pixabay["_fallback_"]
 
     pilihan_url = None
-    for hit in hits:
-        u = hit.get("webformatURL") or hit.get("largeImageURL")
-        if u and u not in url_sudah_dipakai:
-            pilihan_url = u
-            url_sudah_dipakai.add(u)
-            break
-
-    if not pilihan_url and hits:
-        pilihan_url = hits[counter_img % len(hits)].get("webformatURL")
-
-    counter_img += 1
-    nama_file = f"aset_{counter_img}.jpg"
-    if pilihan_url:
-        try:
-            r = requests.get(pilihan_url, timeout=15)
-            with open(nama_file, "wb") as f:
-                f.write(r.content)
-            return PIL.Image.open(nama_file).convert("RGB")
-        except Exception:
-            pass
-
-    return PIL.Image.new("RGB", (600, 600), (235, 238, 245))
-
-def potong_persegi_dan_sudut(img, ukuran, radius_sudut=28):
-    w, h = img.size
-    sisi = min(w, h)
-    left = (w - sisi) // 2
-    top = (h - sisi) // 2
-    persegi = img.crop((left, top, left + sisi, top + sisi)).resize((ukuran, ukuran), PIL.Image.LANCZOS)
-    mask = PIL.Image.new("L", (ukuran, ukuran), 0)
-    PIL.ImageDraw.Draw(mask).rounded_rectangle((0, 0, ukuran, ukuran), radius=radius_sudut, fill=255)
-    hasil = PIL.Image.new("RGBA", (ukuran, ukuran), (0, 0, 0, 0))
-    hasil.paste(persegi, (0, 0), mask)
-    return hasil
-
-# 7. Bangun Layar Menu "Bulet-Bulet" Vertikal (Grid 2 Kolom)
-jumlah_topik = len(data_topik)
-kolom = 2
-baris = math.ceil(jumlah_topik / kolom)
-radius = 108
-
-kanvas_peta = PIL.Image.new("RGB", (W, H), (250, 250, 252))
-draw_peta
+    for hit in
