@@ -18,7 +18,6 @@ from moviepy.editor import (
     AudioFileClip,
     ImageClip,
     VideoClip,
-    CompositeAudioClip,
     concatenate_videoclips,
 )
 
@@ -26,10 +25,29 @@ from moviepy.editor import (
 topik = os.environ.get("TOPIK_VIDEO", "Perusahaan Big Four di Indonesia")
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
+# Deteksi otomatis model Gemini yang aktif di API Key kamu
+def dapatkan_daftar_model():
+    prioritas = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash", "gemini-2.5-pro"]
+    tersedia = []
+    try:
+        for m in client.models.list():
+            nama = m.name.replace("models/", "")
+            aksi = getattr(m, "supported_actions", None) or []
+            if "gemini" in nama and (not aksi or "generateContent" in aksi):
+                if not any(x in nama for x in ["embedding", "imagen", "veo", "aqa", "tts"]):
+                    tersedia.append(nama)
+    except Exception as e:
+        print(f"Info daftar model: {e}")
+
+    urut = [m for m in prioritas if m in tersedia] + [m for m in tersedia if m not in prioritas]
+    return urut if urut else ["gemini-3.5-flash-lite"]
+
 def panggil_gemini_json(isi_prompt):
-    daftar_model = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
-    for _ in range(4):
-        for nama_model in daftar_model:
+    daftar_model = dapatkan_daftar_model()
+    print(f"Model AI aktif yang terdeteksi: {daftar_model}")
+
+    for putaran in range(8):
+        for nama_model in list(daftar_model):
             try:
                 res = client.models.generate_content(
                     model=nama_model,
@@ -43,11 +61,17 @@ def panggil_gemini_json(isi_prompt):
                     teks = teks.split("\n", 1)[1].rsplit("```", 1)[0].strip()
                 return json.loads(teks)
             except Exception as e:
-                print(f"Model {nama_model} sibuk ({e}), mencoba ulang dalam 5 detik...")
-                time.sleep(5)
-    raise RuntimeError("Server AI sedang penuh. Silakan coba jalankan ulang beberapa menit lagi.")
+                pesan = str(e)
+                if "404" in pesan or "NOT_FOUND" in pesan:
+                    print(f"Model {nama_model} tidak tersedia, melewati...")
+                    if nama_model in daftar_model:
+                        daftar_model.remove(nama_model)
+                else:
+                    print(f"Server AI ({nama_model}) sedang ramai, menunggu 12 detik (percobaan {putaran + 1}/8)...")
+                    time.sleep(12)
+    raise RuntimeError("Server AI sedang sangat padat. Silakan coba jalankan ulang 2-3 menit lagi.")
 
-# 2. Susun struktur bab & potongan visual cepat (tiap 2-3 detik ganti gambar)
+# 2. Susun naskah & struktur visual cepat ala video referensi
 prompt = f"""
 Buatkan struktur video YouTube explainer bergaya cepat dan minimalis (latar putih, teks hitam tegas, ganti gambar tiap 2-3 detik) tentang: {topik}.
 
@@ -98,7 +122,21 @@ def buat_efek_pop(nama_file="pop.wav"):
 
 buat_efek_pop()
 
-# 4. Muat font bersih (Bold & Regular)
+# Helper TTS dengan percobaan ulang otomatis
+def buat_suara_aman(teks, nama_file, kecepatan="+18%"):
+    for _ in range(3):
+        try:
+            async def _run():
+                comm = edge_tts.Communicate(teks, "id-ID-ArdiNeural", rate=kecepatan)
+                await comm.save(nama_file)
+            asyncio.run(_run())
+            if os.path.exists(nama_file) and os.path.getsize(nama_file) > 0:
+                return
+        except Exception:
+            time.sleep(2)
+    raise RuntimeError(f"Gagal membuat suara untuk: {teks}")
+
+# 4. Muat font bersih
 def muat_font(ukuran, tebal=True):
     kandidat = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if tebal else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -115,7 +153,7 @@ font_caption_bawah = muat_font(32, tebal=True)
 font_poin_kiri = muat_font(25, tebal=False)
 font_label_bulatan = muat_font(20, tebal=True)
 
-# 5. Pengunduh gambar dari Pixabay dengan sistem cache agar cepat & bervariasi
+# 5. Pengunduh gambar dari Pixabay
 api_key_pixabay = os.environ["PIXABAY_API_KEY"]
 cache_pixabay = {}
 url_sudah_dipakai = set()
@@ -162,11 +200,8 @@ def ambil_gambar(kata_kunci):
         except Exception:
             pass
 
-    # Cadangan kotak abu-abu terang jika koneksi gagal
-    img_kosong = PIL.Image.new("RGB", (600, 400), (235, 238, 242))
-    return img_kosong
+    return PIL.Image.new("RGB", (600, 400), (235, 238, 242))
 
-# Helper menyesuaikan ukuran gambar secara proporsional tanpa gepeng
 def muat_gambar_proporsional(img, max_w, max_h):
     w, h = img.size
     rasio = min(max_w / max(w, 1), max_h / max(h, 1))
@@ -198,7 +233,6 @@ for idx, item in enumerate(data_topik):
     cy = start_y + r_idx * jarak_y
     koordinat_bulatan.append((cx, cy))
 
-    # Ambil & potong gambar menjadi lingkaran sempurna
     img_bulat = ambil_gambar(item.get("kata_kunci_bulatan", item["judul_topik"]))
     sisi = min(img_bulat.size)
     left = (img_bulat.width - sisi) // 2
@@ -209,27 +243,23 @@ for idx, item in enumerate(data_topik):
     PIL.ImageDraw.Draw(mask).ellipse((0, 0, radius * 2, radius * 2), fill=255)
     kanvas_peta.paste(img_persegi, (cx - radius, cy - radius), mask)
 
-    # Bingkai lingkaran hitam tebal
     draw_peta.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=(15, 15, 15), width=5)
 
-    # Label huruf kapital tebal di bawah lingkaran
     label = item.get("label_bulatan", item["judul_topik"]).upper()
     bbox = draw_peta.textbbox((0, 0), label, font=font_label_bulatan)
     lw = bbox[2] - bbox[0]
     draw_peta.text((cx - lw // 2, cy + radius + 16), label, font=font_label_bulatan, fill=(15, 15, 15))
 
-# 7. Fungsi pembuat slide latar putih bersih (Tata letak Center & Split)
+# 7. Fungsi pembuat slide latar putih bersih
 def buat_gambar_slide(judul_topik, sub_judul, tata_letak, teks_layar, img_aset):
     kanvas = PIL.Image.new("RGB", (1280, 720), (255, 255, 255))
     draw = PIL.ImageDraw.Draw(kanvas)
 
-    # Judul utama di bagian atas tengah
     bbox_j = draw.textbbox((0, 0), judul_topik, font=font_judul_besar)
     jw = bbox_j[2] - bbox_j[0]
     draw.text(((1280 - jw) // 2, 42), judul_topik, font=font_judul_besar, fill=(15, 15, 15))
 
     if tata_letak == "split":
-        # Layout Kiri-Kanan (untuk Kelebihan & Kekurangan)
         draw.text((100, 235), sub_judul, font=font_sub_judul, fill=(15, 15, 15))
 
         baris_teks = textwrap.wrap(teks_layar, width=32)
@@ -243,7 +273,6 @@ def buat_gambar_slide(judul_topik, sub_judul, tata_letak, teks_layar, img_aset):
         iy = 165 + (410 - img_fit.height) // 2
         kanvas.paste(img_fit, (ix, iy))
     else:
-        # Layout Tengah (untuk Definisi, Sejarah Singkat, Contoh)
         bbox_s = draw.textbbox((0, 0), sub_judul, font=font_sub_judul)
         sw = bbox_s[2] - bbox_s[0]
         draw.text(((1280 - sw) // 2, 106), sub_judul, font=font_sub_judul, fill=(30, 30, 30))
@@ -260,9 +289,15 @@ def buat_gambar_slide(judul_topik, sub_judul, tata_letak, teks_layar, img_aset):
 
     return np.array(kanvas)
 
-# 8. Rakit semua klip (Zoom-in Bulatan -> Slide Cepat berurutan)
+# 8. Rakit pembuka bulatan-bulatan + animasi zoom-in + slide cepat
 semua_klip = []
 idx_audio = 0
+
+# Tampilkan layar bulatan-bulatan utuh di awal (1.8 detik) sebelum zoom ke topik pertama
+buat_suara_aman(f"Berikut penjelasan lengkap mengenai {topik}.", "intro.mp3", kecepatan="+18%")
+audio_intro = AudioFileClip("intro.mp3")
+klip_intro = ImageClip(np.array(kanvas_peta)).set_duration(audio_intro.duration).set_audio(audio_intro)
+semua_klip.append(klip_intro)
 
 for idx_topik, topik_obj in enumerate(data_topik):
     judul_topik = topik_obj["judul_topik"]
@@ -296,10 +331,7 @@ for idx_topik, topik_obj in enumerate(data_topik):
 
         idx_audio += 1
         file_mp3 = f"narasi_{idx_audio}.mp3"
-        async def buat_tts():
-            comm = edge_tts.Communicate(narasi, "id-ID-ArdiNeural", rate="+18%")
-            await comm.save(file_mp3)
-        asyncio.run(buat_tts())
+        buat_suara_aman(narasi, file_mp3, kecepatan="+18%")
 
         klip_suara = AudioFileClip(file_mp3)
         img_slide_aset = ambil_gambar(slide.get("kata_kunci_gambar", judul_topik))
