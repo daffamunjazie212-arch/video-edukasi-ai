@@ -10,15 +10,17 @@ if not hasattr(PIL.Image, "ANTIALIAS"):
     PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
 
 # 1. Ambil topik dari input GitHub
-topik = os.environ.get("TOPIK_VIDEO", "5 Ideologi Politik Terbesar di Dunia")
+topik = os.environ.get("TOPIK_VIDEO", "Perusahaan Big Four di Indonesia")
 
-# 2. Tulis naskah edukasi dengan Gemini AI
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+# 2. Tulis naskah edukasi dengan gaya listicle yang mengalir
 prompt = (
     f"Buatkan naskah narasi video YouTube edukasi tentang: {topik}. "
-    "Jelaskan secara runtut mulai dari definisi, sejarah singkat, kelebihan, kekurangan, dan contohnya. "
-    "Tulis dalam bentuk paragraf narasi biasa siap baca. "
-    "JANGAN gunakan tanda bintang (**), tanda pagar (#), bullet points, atau emoji."
+    "Gunakan gaya bahasa Indonesia yang santai, jelas, dan enak didengar seperti narator video edukasi populer. "
+    "Jelaskan pengantar singkat, lalu bahas setiap perusahaan atau poinnya secara runtut (profil singkat, jaringan/afiliasinya di Indonesia, layanan utama, serta keunggulan atau fakta menariknya). "
+    "Tulis dalam bentuk paragraf narasi biasa siap baca dari awal sampai akhir. "
+    "JANGAN gunakan tanda bintang (**), tanda pagar (#), bullet points, angka daftar, atau emoji."
 )
 response = client.models.generate_content(
     model="gemini-2.5-flash",
@@ -27,7 +29,15 @@ response = client.models.generate_content(
 naskah = response.text
 print("Naskah berhasil dibuat!")
 
-# 3. Ubah teks menjadi suara narator (Bahasa Indonesia)
+# 3. Minta Gemini memilih kata kunci video latar (Bahasa Inggris) sesuai topik
+kw_response = client.models.generate_content(
+    model="gemini-2.5-flash",
+    contents=f"Berikan 2 kata kunci bahasa Inggris paling cocok untuk mencari video latar stok tentang '{topik}'. Balas HANYA dengan 2 kata dipisah tanda +, contoh: business+office",
+)
+kata_kunci = kw_response.text.strip().replace(" ", "+")
+print(f"Kata kunci video latar: {kata_kunci}")
+
+# 4. Ubah teks menjadi suara narator (Bahasa Indonesia)
 async def buat_suara():
     communicate = edge_tts.Communicate(naskah, "id-ID-ArdiNeural")
     await communicate.save("suara.mp3")
@@ -35,10 +45,15 @@ async def buat_suara():
 asyncio.run(buat_suara())
 print("Suara narator selesai dibuat!")
 
-# 4. Ambil 5 video latar gratis dari Pixabay
+# 5. Ambil 5 video latar gratis dari Pixabay sesuai topik
 api_key_pixabay = os.environ["PIXABAY_API_KEY"]
-url = f"https://pixabay.com/api/videos/?key={api_key_pixabay}&q=history+world+abstract&per_page=5"
+url = f"https://pixabay.com/api/videos/?key={api_key_pixabay}&q={kata_kunci}&per_page=5"
 res = requests.get(url).json()
+
+# Cadangan jika kata kunci terlalu spesifik
+if not res.get("hits"):
+    url = f"https://pixabay.com/api/videos/?key={api_key_pixabay}&q=business+office+city&per_page=5"
+    res = requests.get(url).json()
 
 video_files = []
 for i, hit in enumerate(res.get("hits", [])):
@@ -54,7 +69,7 @@ for i, hit in enumerate(res.get("hits", [])):
 if not video_files:
     raise ValueError("Gagal mengunduh video dari Pixabay. Cek kembali PIXABAY_API_KEY.")
 
-# 5. Gabungkan video latar dan suara menjadi satu file MP4
+# 6. Gabungkan video latar dan suara menjadi satu file MP4
 audio = AudioFileClip("suara.mp3")
 durasi_total = audio.duration
 
