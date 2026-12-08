@@ -14,24 +14,24 @@ topik = os.environ.get("TOPIK_VIDEO", "Perusahaan Big Four di Indonesia")
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
-# 2. Tulis naskah edukasi dengan gaya listicle yang mengalir
+# 2. Tulis naskah edukasi dengan Gemini AI
 prompt = (
     f"Buatkan naskah narasi video YouTube edukasi tentang: {topik}. "
     "Gunakan gaya bahasa Indonesia yang santai, jelas, dan enak didengar seperti narator video edukasi populer. "
-    "Jelaskan pengantar singkat, lalu bahas setiap perusahaan atau poinnya secara runtut (profil singkat, jaringan/afiliasinya di Indonesia, layanan utama, serta keunggulan atau fakta menariknya). "
+    "Jelaskan pengantar singkat, lalu bahas setiap poin atau perusahaan secara runtut mulai dari profil, sejarah/afiliasi, kelebihan, kekurangan, hingga contoh atau fakta menariknya. "
     "Tulis dalam bentuk paragraf narasi biasa siap baca dari awal sampai akhir. "
     "JANGAN gunakan tanda bintang (**), tanda pagar (#), bullet points, angka daftar, atau emoji."
 )
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     contents=prompt,
 )
 naskah = response.text
 print("Naskah berhasil dibuat!")
 
-# 3. Minta Gemini memilih kata kunci video latar (Bahasa Inggris) sesuai topik
+# 3. Pilih kata kunci video latar (Bahasa Inggris) sesuai topik
 kw_response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     contents=f"Berikan 2 kata kunci bahasa Inggris paling cocok untuk mencari video latar stok tentang '{topik}'. Balas HANYA dengan 2 kata dipisah tanda +, contoh: business+office",
 )
 kata_kunci = kw_response.text.strip().replace(" ", "+")
@@ -45,12 +45,11 @@ async def buat_suara():
 asyncio.run(buat_suara())
 print("Suara narator selesai dibuat!")
 
-# 5. Ambil 5 video latar gratis dari Pixabay sesuai topik
+# 5. Ambil 5 video latar gratis dari Pixabay
 api_key_pixabay = os.environ["PIXABAY_API_KEY"]
 url = f"https://pixabay.com/api/videos/?key={api_key_pixabay}&q={kata_kunci}&per_page=5"
 res = requests.get(url).json()
 
-# Cadangan jika kata kunci terlalu spesifik
 if not res.get("hits"):
     url = f"https://pixabay.com/api/videos/?key={api_key_pixabay}&q=business+office+city&per_page=5"
     res = requests.get(url).json()
